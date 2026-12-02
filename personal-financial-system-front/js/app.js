@@ -1,24 +1,26 @@
+let editingId = null;
 const API_URL = "http://localhost:8080";
 
 // ---------------- HELPERS ---------------
 function showMessage(text, isError = false) {
-    const message = document.createElement("message");
+    const message = document.getElementById("message");
     message.textContent = text;
     message.className = isError ? "message error" : "message success"; //TRUE CONDITION : FALSE CONDITION
 }
+
 // READS THE ERROR JSON SENT BY THE API: {"error": "..."} or {"filed": "message"}
-async function getErrorText(response){ //RESPONSE: HTTP RESPONSE
-    try{
+async function getErrorText(response) { //RESPONSE: HTTP RESPONSE
+    try {
         const data = await response.json();
         return data.error ? data.error : Object.values(data).join(" | "); //Object.values() = RETURN AN ARRAY CONTAINING THE VALUES OF AN OBJECT'S PROPERTIES
         //join(" | ") = CONVERTS THE ELEMENTS OF AN ARRAY INTO A SINGLE STRING, USING THE SPECIFIED SEPARATOR (" | ")
-    }catch (e){
+    } catch (e) {
         return `Request failed (status ${response.status})`; //HTTP STATUS
     }
 }
 
 function formatMoney(value) {
-    return Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+    return Number(value).toLocaleString("pt-BR", {style: "currency", currency: "BRL"})
 } //CONVERTS INTO A BR CURRENCY VALUE
 
 function formatDate(isoDate) {
@@ -37,15 +39,31 @@ function addCell(row, text) {
 
 async function loadCategories() {
     const response = await fetch(`${API_URL}/categories`); //${} = INSERT A VARIABLE VALUE INTO A TEXT
+    if (!response.ok) {
+        showMessage(await getErrorText(response), true);
+        return;
+    }
     const categories = await response.json();
 
     const list = document.getElementById("categories");
-    list.innerHTML = "";
+    list.replaceChildren(); //REMOVE ALL OF ITS CHILD ELEMENTS
+
+    const select = document.getElementById("category");
+    select.replaceChildren();
+    const placeholder = document.createElement("option")
+    placeholder.value = "";
+    placeholder.textContent = "Select Category";
+    select.appendChild(placeholder);
 
     categories.forEach(category => { //CATEGORY: EACH ELEMENT  //=> : FOR EACH ELEMENT, EXECUTE THE CODE USING THE VARIABLE CATEGORY
         const item = document.createElement("li");
         item.textContent = `${category.name} (${category.type})`; // NAME, TYPE = SAME JSON
         list.appendChild(item);
+
+        const option = document.createElement("option");
+        option.value = category.id; //INTERNAL VALUE
+        option.textContent = `${category.name} (${category.type})`; // VISIBLE TEXT
+        select.appendChild(option);
     });
 }
 
@@ -73,6 +91,10 @@ async function loadTransactions() {
         const deleteButton = document.createElement("button"); //THE BUTTON IS IN THE TABLE
         deleteButton.textContent = "Delete";
         deleteButton.addEventListener("click", () => deleteTransaction(transaction.id));
+        const editButton = document.createElement("button");
+        editButton.textContent = "Edit";
+        editButton.addEventListener("click", () => startEdit(transaction))
+        actions.appendChild(editButton);
         actions.appendChild(deleteButton); //INSERT THE BUTTON INSIDE THE CELL <td>
         row.appendChild(actions); //INSERT ACTIONS INSIDE THE ROW
 
@@ -81,14 +103,90 @@ async function loadTransactions() {
 }
 
 async function deleteTransaction(id) {
-    if (!confirm("Are you sure you want to delete this transaction?")) {
-        return;
+    if (!confirm("Are you sure you want to delete this transaction?")) { //QUESTION BOX
+        return; // INTERRUPT EXECUTION
     }
-    const response = await fetch(`${API_URL}/transactions/${id}`, { method: "DELETE" });
-    if (!response.ok) {
+    const response = await fetch(`${API_URL}/transactions/${id}`, {method: "DELETE"}); //DELETE / WHERE
+    if (!response.ok) { //!200/299
         showMessage(await getErrorText(response), true);
         return;
     }
-    showMessage("Transaction deleted");
-    loadTransactions();
+    if (editingId === id) {
+        stopEdit();
+    }
+    showMessage("Transaction deleted"); //isErros = false
+    loadTransactions(); // LOAD TRANSACTIONS AGAIN
 }
+
+// ------------- START ----------
+async function init() {
+    try {
+        await Promise.all([loadCategories(), loadTransactions()]);
+    } catch (error) {
+        showMessage(`Could not reach the API. Is it running on ${API_URL}?`, true)
+    }
+}
+
+init();
+
+// ------------ CREATE / EDIT TRANSACTION ----------
+const form = document.getElementById("transaction-form");
+
+function startEdit(transaction) {
+    editingId = transaction.id;
+    document.getElementById("description").value = transaction.description;
+    document.getElementById("amount").value = transaction.amount;
+    document.getElementById("date").value = transaction.date;
+    document.getElementById("category").value = transaction.category.id;
+
+    document.getElementById("form-title").textContent = `Edit Transaction #${transaction.id}`;
+    document.getElementById("submit-button").textContent = "Update";
+    document.getElementById("cancel").hidden = false;
+    form.scrollIntoView({behavior: "smooth"});
+}
+
+function stopEdit() {
+    editingId = null;
+    form.reset();
+    document.getElementById("form-title").textContent = "New Transaction";
+    document.getElementById("submit-button").textContent = "Save";
+    document.getElementById("cancel-button").hidden = true;
+
+}
+
+async function saveTransaction(event) {
+    event.preventDefault(); //STOP THE BROWSER FROM RELOADING THE PAGE
+
+    const transaction = { //OBJECT
+        //PROPERTIES
+        description: document.getElementById("description").value.trim(),// .trim() = REMOVE THE BLANK SPACES
+        amount: document.getElementById("amount").value, // .value() = GET THE VALUE WRITTEN BY THE USER
+        date: document.getElementById("date").value,
+        category: {id: Number(document.getElementById("category").value)} // {} = OBJECT id: = PROPERTY
+    };
+
+    const isEditing = editingId !== null;
+    const url = isEditing ? `${API_URL}/transactions/${editingId}` : `${API_URL}/transactions`;
+    const method = isEditing ? "PUT" : "POST";
+
+    try {
+        const response = await fetch(`${API_URL}/transactions`, {
+            method: method,
+            headers: {"Content-Type": "application/json"}, // I'M SENDING THE DATA IN JSON FORMAT
+            body: JSON.stringify(transaction), // CONVERT TO JSON
+        });
+        if (!response.ok) {
+            showMessage(await getErrorText(response), true);
+            return;
+        }
+        showMessage(isEditing ? "Transaction updated." : "Transaction created.");
+        stopEdit();
+        loadTransactions();
+    } catch (error) {
+        showMessage(`Could not reach the API. Is it running on ${API_URL}?`, true);
+    }
+}
+
+form.addEventListener("submit", saveTransaction);
+document.getElementById("cancel-button").addEventListener("click", stopEdit);
+
