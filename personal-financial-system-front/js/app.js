@@ -49,6 +49,7 @@ async function loadCategories() {
     list.replaceChildren(); //REMOVE ALL OF ITS CHILD ELEMENTS
 
     const select = document.getElementById("category");
+    const previousValue = select.value; //REMEMBER THE CURRENT CHOICE
     select.replaceChildren();
     const placeholder = document.createElement("option")
     placeholder.value = "";
@@ -58,6 +59,10 @@ async function loadCategories() {
     categories.forEach(category => { //CATEGORY: EACH ELEMENT  //=> : FOR EACH ELEMENT, EXECUTE THE CODE USING THE VARIABLE CATEGORY
         const item = document.createElement("li");
         item.textContent = `${category.name} (${category.type})`; // NAME, TYPE = SAME JSON
+        const deleteButton = document.createElement("button");
+        deleteButton.textContent = "Delete";
+        deleteButton.addEventListener("click", () => deleteCategory(category));
+        item.appendChild(deleteButton);
         list.appendChild(item);
 
         const option = document.createElement("option");
@@ -65,7 +70,65 @@ async function loadCategories() {
         option.textContent = `${category.name} (${category.type})`; // VISIBLE TEXT
         select.appendChild(option);
     });
+
+    select.value = previousValue; //RESTORE THE CHOICE
+    if (select.selectedIndex === -1) {
+        select.selectedIndex = 0; //THE OLD CATEGORY NO LONGER EXISTS
+    }
 }
+
+// ------- CATEGORY MANAGEMENT -----------
+
+const categoryForm = document.getElementById("category-form");
+
+async function createCategory(event) {
+    event.preventDefault();
+
+    const category = {
+        name: document.getElementById("category-name").value.trim(),
+        type: document.getElementById("category-type").value
+    };
+
+    try {
+        const response = await fetch(`${API_URL}/categories`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(category)
+        });
+        if (!response.ok) {
+            showMessage(await getErrorText(response), true);
+            return;
+        }
+        showMessage("Category created.");
+        categoryForm.reset();
+        loadCategories();
+    } catch (error) {
+        showMessage(`Could not reach the API. Is it running on ${API_URL}?`, true);
+    }
+}
+
+async function deleteCategory(category) {
+    if (!confirm(`Delete the category "${category.name}"?`)) {
+        return;
+    }
+    try {
+        const response = await fetch(`${API_URL}/categories/${category.id}`, {method: "DELETE"});
+        if (response.status === 409) {
+            showMessage(`"${category.name}" has transactions, so it cannot be deleted. Delete or change those transactions first`, true);
+            return;
+        }
+        if (!response.ok) {
+            showMessage(await getErrorText(response), true);
+            return;
+        }
+        showMessage("Category deleted.");
+        loadCategories();
+    } catch (error) {
+        showMessage(`Could not reach the API. Is it running on ${API_URL}?`, true);
+    }
+}
+
+categoryForm.addEventListener("submit", createCategory);
 
 // -------- TRANSACTIONS ---------
 async function loadTransactions() {
@@ -133,7 +196,7 @@ init();
 const form = document.getElementById("transaction-form");
 
 function startEdit(transaction) {
-    editingId = transaction.id;
+    editingId = transaction.id; //SAVE THE TRANSACTION ID
     document.getElementById("description").value = transaction.description;
     document.getElementById("amount").value = transaction.amount;
     document.getElementById("date").value = transaction.date;
@@ -141,8 +204,8 @@ function startEdit(transaction) {
 
     document.getElementById("form-title").textContent = `Edit Transaction #${transaction.id}`;
     document.getElementById("submit-button").textContent = "Update";
-    document.getElementById("cancel").hidden = false;
-    form.scrollIntoView({behavior: "smooth"});
+    document.getElementById("cancel-button").hidden = false;
+    form.scrollIntoView({behavior: "smooth"}); // AUTOMATICALLY SCROLL TO THE FORM
 }
 
 function stopEdit() {
@@ -170,7 +233,7 @@ async function saveTransaction(event) {
     const method = isEditing ? "PUT" : "POST";
 
     try {
-        const response = await fetch(`${API_URL}/transactions`, {
+        const response = await fetch(url, {
             method: method,
             headers: {"Content-Type": "application/json"}, // I'M SENDING THE DATA IN JSON FORMAT
             body: JSON.stringify(transaction), // CONVERT TO JSON

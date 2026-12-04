@@ -54,3 +54,7 @@ input, select {
 td button {
     margin-right: 0.25rem;
 }
+
+li button {
+    margin-left: 0.5rem;
+}
